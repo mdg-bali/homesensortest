@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart Citizen · Bali — House & Office</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Live environmental monitoring from two Smart Citizen Kits in Bali — Tomas Diez's house and MDG office. Read against WHO air, noise, and indoor environment guidelines.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23e8a04a'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1417; --bg2:#161c20; --paper:#f4ede0;
+    --muted:#8a948c; --line:#2a3138; --accent:#e8a04a;
+    --good:#5fb88a; --warn:#e8a04a; --bad:#d96a4f; --crit:#c4493a;
+    --teal:#5fa8a8; --cream:#e8dfcc; --house:#e8a04a; --office:#5fa8a8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--cream);font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased}
+  body{padding:0 0 80px}
+
+  /* ===== STATUS BAR ===== */
+  .statusbar{
+    position:sticky;top:0;z-index:50;
+    background:rgba(15,20,23,.92);backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--line);
+    padding:14px 6vw;
+    display:flex;justify-content:space-between;align-items:center;gap:24px;
+    font-family:'JetBrains Mono',monospace;font-size:11px;flex-wrap:wrap;
+  }
+  .status-left{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+  .status-right{display:flex;gap:14px;align-items:center}
+  .live-dot{width:8px;height:8px;border-radius:50%;background:var(--good);
+    margin-right:8px;display:inline-block;animation:pulse 2s infinite}
+  .live-dot.error{background:var(--bad);animation:none}
+  .live-dot.loading{background:var(--accent);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .status-label{color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+  .status-val{color:var(--paper)}
+  .btn{background:transparent;border:1px solid var(--line);color:var(--cream);
+    padding:6px 14px;border-radius:3px;font-family:'JetBrains Mono',monospace;
+    font-size:10px;letter-spacing:.15em;text-transform:uppercase;cursor:pointer;transition:all .15s}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.primary{border-color:var(--accent);color:var(--accent)}
+  .btn.primary:hover{background:var(--accent);color:var(--bg)}
+  .toggle{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--muted)}
+  .toggle input{accent-color:var(--accent)}
+
+  /* ===== TABS ===== */
+  .tabs{
+    border-bottom:1px solid var(--line);
+    padding:0 6vw;
+    display:flex;align-items:center;gap:0;
+    background:var(--bg);
+    overflow-x:auto;
+  }
+  .tab{
+    background:none;border:none;cursor:pointer;color:var(--muted);
+    padding:24px 24px 22px;
+    font-family:'JetBrains Mono',monospace;font-size:11px;
+    letter-spacing:.2em;text-transform:uppercase;
+    border-bottom:2px solid transparent;
+    transition:all .15s;display:flex;gap:10px;align-items:center;white-space:nowrap;
+  }
+  .tab:hover{color:var(--cream)}
+  .tab.active{color:var(--paper);border-bottom-color:var(--accent)}
+  .tab-dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.7}
+  .tab[data-device="house"] .tab-dot{background:var(--house)}
+  .tab[data-device="office"] .tab-dot{background:var(--office)}
+  .tab[data-device="compare"] .tab-dot{background:linear-gradient(90deg, var(--house), var(--office))}
+
+  /* ===== HERO ===== */
+  .hero{
+    padding:60px 6vw 40px;border-bottom:1px solid var(--line);
+    background:
+      radial-gradient(circle at 80% 20%, rgba(232,160,74,.08), transparent 50%),
+      radial-gradient(circle at 20% 80%, rgba(95,168,168,.06), transparent 50%);
+  }
+  .crumb{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);
+    letter-spacing:.15em;text-transform:uppercase;margin-bottom:24px}
+  .crumb span{color:var(--accent)}
+  h1{font-family:'Fraunces',serif;font-weight:400;font-size:clamp(40px,6vw,84px);
+    line-height:.95;letter-spacing:-.02em;margin-bottom:32px;color:var(--paper)}
+  h1 em{font-style:italic;color:var(--accent);font-weight:400}
+  .verdict{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:40px;align-items:end}
+  .verdict-text{font-family:'Fraunces',serif;font-size:22px;line-height:1.45;color:var(--cream);max-width:560px}
+  .verdict-text strong{color:var(--accent);font-weight:500}
+  .verdict-meta{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);line-height:1.8;text-align:right}
+  .verdict-meta b{color:var(--paper);font-weight:500}
+
+  section{padding:60px 6vw;border-bottom:1px solid var(--line)}
+  .section-label{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);
+    letter-spacing:.2em;text-transform:uppercase;margin-bottom:16px;display:flex;align-items:center;gap:12px}
+  .section-label::before{content:'';width:24px;height:1px;background:var(--accent)}
+  h2{font-family:'Fraunces',serif;font-weight:400;font-size:clamp(28px,3.5vw,44px);
+    line-height:1.05;letter-spacing:-.015em;margin-bottom:20px;color:var(--paper)}
+  h2 em{font-style:italic;color:var(--accent)}
+  .lede{font-family:'Fraunces',serif;font-size:19px;line-height:1.55;color:var(--cream);max-width:780px;margin-bottom:40px}
+
+  /* ===== SCORECARD ===== */
+  .scorecard{display:grid;grid-template-columns:repeat(5,1fr);gap:0;
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .score{padding:28px 22px;border-right:1px solid var(--line);position:relative}
+  .score:last-child{border-right:none}
+  .score-name{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.15em;
+    text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+  .score-value{font-family:'Fraunces',serif;font-weight:300;font-size:44px;line-height:1;
+    color:var(--paper);margin-bottom:4px}
+  .score-unit{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);margin-bottom:18px}
+  .score-status{display:inline-block;padding:4px 10px;font-family:'JetBrains Mono',monospace;
+    font-size:10px;letter-spacing:.15em;text-transform:uppercase;border-radius:2px;margin-bottom:12px}
+  .status-good{background:rgba(95,184,138,.15);color:var(--good);border:1px solid rgba(95,184,138,.3)}
+  .status-watch{background:rgba(232,160,74,.15);color:var(--warn);border:1px solid rgba(232,160,74,.3)}
+  .status-concern{background:rgba(217,106,79,.15);color:var(--bad);border:1px solid rgba(217,106,79,.3)}
+  .status-na{background:rgba(138,148,140,.12);color:var(--muted);border:1px solid rgba(138,148,140,.25)}
+  .score-note{font-size:13px;line-height:1.5;color:var(--cream);opacity:.85}
+
+  .chart-wrap{background:var(--bg2);border:1px solid var(--line);border-radius:6px;
+    padding:24px;margin-bottom:24px;position:relative;min-height:380px}
+  .chart-wrap.tall{min-height:460px}
+  .chart-title{font-family:'Fraunces',serif;font-size:22px;color:var(--paper);margin-bottom:6px}
+  .chart-sub{font-family:'Inter',sans-serif;font-size:13px;color:var(--muted);margin-bottom:24px}
+  .chart-canvas{position:relative;height:340px}
+  .chart-canvas.tall{height:420px}
+  .legend{display:flex;gap:20px;margin-top:14px;flex-wrap:wrap;
+    font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)}
+  .legend-item{display:flex;align-items:center;gap:8px}
+  .legend-dot{width:10px;height:10px;border-radius:50%}
+  .legend-line{width:24px;height:2px}
+
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  @media (max-width:900px){
+    .two-col{grid-template-columns:1fr}
+    .scorecard{grid-template-columns:repeat(2,1fr)}
+    .score{border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+    .verdict{grid-template-columns:1fr;gap:24px}
+    .verdict-meta{text-align:left}
+  }
+
+  .loading-overlay{position:absolute;inset:0;background:rgba(15,20,23,.85);
+    display:flex;align-items:center;justify-content:center;border-radius:6px;z-index:5;
+    font-family:'JetBrains Mono',monospace;font-size:11px;
+    color:var(--muted);letter-spacing:.15em;text-transform:uppercase}
+  .loading-overlay.hidden{display:none}
+  .spinner{display:inline-block;width:14px;height:14px;border:1.5px solid var(--line);
+    border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin-right:12px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .error-banner{background:rgba(217,106,79,.12);border:1px solid rgba(217,106,79,.3);
+    border-radius:4px;padding:14px 20px;margin:20px 6vw;
+    font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--bad);display:none}
+  .error-banner.show{display:block}
+
+  .stdtable{width:100%;border-collapse:collapse;font-size:13px}
+  .stdtable th{font-family:'JetBrains Mono',monospace;font-size:10px;
+    letter-spacing:.15em;text-transform:uppercase;color:var(--muted);
+    text-align:left;padding:14px 12px;border-bottom:1px solid var(--line);font-weight:500}
+  .stdtable td{padding:18px 12px;border-bottom:1px solid var(--line);color:var(--cream);vertical-align:top}
+  .stdtable td.metric{font-family:'Fraunces',serif;font-size:17px;color:var(--paper)}
+  .stdtable td.value{font-family:'JetBrains Mono',monospace;color:var(--paper);font-size:12px}
+  .pill{display:inline-block;padding:3px 8px;border-radius:2px;
+    font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+  .pill-good{background:rgba(95,184,138,.15);color:var(--good)}
+  .pill-watch{background:rgba(232,160,74,.15);color:var(--warn)}
+  .pill-concern{background:rgba(217,106,79,.15);color:var(--bad)}
+  .pill-na{background:rgba(138,148,140,.12);color:var(--muted)}
+
+  /* ===== COMPARE ===== */
+  .compare-grid{
+    display:grid;
+    grid-template-columns:1.6fr 1fr 1fr 1fr;
+    gap:0;
+    border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);
+  }
+  .compare-grid > div{padding:18px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-size:13px}
+  .compare-grid > div:nth-child(4n){border-right:none}
+  .compare-head{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);background:rgba(255,255,255,.02)}
+  .compare-metric{font-family:'Fraunces',serif;font-size:18px;color:var(--paper)}
+  .compare-val{font-family:'JetBrains Mono',monospace;color:var(--paper)}
+  .compare-house{color:var(--house)}
+  .compare-office{color:var(--office)}
+  .delta-up{color:var(--bad)} .delta-down{color:var(--good)} .delta-flat{color:var(--muted)}
+  @media (max-width:900px){
+    .compare-grid{grid-template-columns:1fr 1fr;font-size:12px}
+    .compare-grid > div:nth-child(2n){border-right:none}
+    .compare-grid > div:nth-child(odd){border-right:1px solid var(--line)}
+  }
+
+  /* ===== ACTIONS ===== */
+  .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:32px}
+  @media (max-width:900px){.actions{grid-template-columns:1fr}}
+  .action{padding:28px;border:1px solid var(--line);border-radius:6px;background:var(--bg2)}
+  .action-num{font-family:'Fraunces',serif;font-size:48px;color:var(--accent);line-height:1;margin-bottom:12px}
+  .action-title{font-family:'Fraunces',serif;font-size:20px;color:var(--paper);margin-bottom:10px}
+  .action p{font-size:14px;line-height:1.55;color:var(--cream);opacity:.85}
+
+  footer{padding:60px 6vw;font-family:'JetBrains Mono',monospace;font-size:11px;
+    color:var(--muted);line-height:1.8}
+  footer a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(232,160,74,.3)}
+  footer h4{font-family:'Fraunces',serif;font-size:14px;font-weight:500;color:var(--paper);
+    margin-bottom:14px;text-transform:none;letter-spacing:0}
+  .foot-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:48px;margin-bottom:40px}
+  @media (max-width:900px){.foot-grid{grid-template-columns:1fr;gap:32px}}
+
+  .skel{display:inline-block;background:linear-gradient(90deg,#1a2024,#252e34,#1a2024);
+    background-size:200% 100%;animation:shimmer 1.5s infinite;color:transparent;border-radius:2px}
+  @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+  /* Hide non-active views */
+  .view{display:none}
+  .view.active{display:block}
+</style>
+</head>
+<body>
+
+<!-- ===== STATUS BAR ===== -->
+<div class="statusbar">
+  <div class="status-left">
+    <span><span class="live-dot loading" id="liveDot"></span><span id="liveLabel">CONNECTING…</span></span>
+    <span><span class="status-label">House</span> <span class="status-val" id="house_last">—</span></span>
+    <span><span class="status-label">Office</span> <span class="status-val" id="office_last">—</span></span>
+    <span><span class="status-label">Last sync</span> <span class="status-val" id="lastSync">—</span></span>
+  </div>
+  <div class="status-right">
+    <label class="toggle"><input type="checkbox" id="autoRefresh" checked> Auto-refresh 5min</label>
+    <button class="btn primary" id="refreshBtn">↻ Refresh</button>
+  </div>
+</div>
+
+<!-- ===== TABS ===== -->
+<div class="tabs">
+  <button class="tab active" data-tab="house" data-device="house">
+    <span class="tab-dot"></span>House · 19236
+  </button>
+  <button class="tab" data-tab="office" data-device="office">
+    <span class="tab-dot"></span>Office · 19600
+  </button>
+  <button class="tab" data-tab="compare" data-device="compare">
+    <span class="tab-dot"></span>Compare
+  </button>
+</div>
+
+<div class="error-banner" id="errorBanner"></div>
+
+<!-- ===== HOUSE VIEW ===== -->
+<div class="view active" id="view-house" data-device-id="19236" data-label="House">
+  <header class="hero">
+    <div class="crumb"><span>● HOUSE</span> · SCK 19236 · Bali (UTC+8) · <span id="house_dateRange">last 7 days</span></div>
+    <h1>The house, <em>measured.</em></h1>
+    <div class="verdict">
+      <div class="verdict-text" id="house_verdictText">Pulling fresh data from the kitchen sensor…</div>
+      <div class="verdict-meta" id="house_verdictMeta">
+        <b class="skel">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</b> data points<br>
+        <b class="skel">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</b> particulate readings<br>
+        <b>5</b> health-relevant indicators<br>
+        <b>WHO 2021</b> air quality reference<br>
+        <b>WHO 2018</b> noise reference<br>
+      </div>
+    </div>
+  </header>
+  <section><div class="section-label">At a glance</div>
+    <h2>Five readings, <em>three verdicts.</em></h2>
+    <p class="lede">Each indicator scored against the international reference that matters for residential indoor environments.</p>
+    <div class="scorecard" id="house_scorecard"></div>
+  </section>
+  <section><div class="section-label">PM2.5 over 7 days</div>
+    <h2>Where does the air <em>actually move?</em></h2>
+    <p class="lede">Particulate matter sits low through most of the week. The moments worth attention are when something is being cooked or burned — they show up cleanly.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">PM<sub>2.5</sub> · 30-min means · last 7 days</div>
+      <div class="chart-sub">Reference lines mark WHO 2021 air quality guidelines and US EPA NAAQS.</div>
+      <div class="chart-canvas tall"><canvas id="house_pmChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#e8a04a"></span>PM<sub>2.5</sub> measured</div>
+        <div class="legend-item"><span class="legend-line" style="background:#5fb88a"></span>WHO annual (5)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#e8a04a;opacity:.6"></span>WHO 24h (15)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#c4493a;opacity:.6"></span>EPA 24h NAAQS (35)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+    <div class="two-col">
+      <div class="chart-wrap"><div class="chart-title">Daily PM<sub>2.5</sub> means</div>
+        <div class="chart-sub">Color = WHO compliance.</div>
+        <div class="chart-canvas"><canvas id="house_dailyPm"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+      <div class="chart-wrap"><div class="chart-title">Hourly cooking signature</div>
+        <div class="chart-sub">Mean PM<sub>2.5</sub> by hour-of-day.</div>
+        <div class="chart-canvas"><canvas id="house_hourlyPm"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+    </div>
+  </section>
+  <section><div class="section-label">Noise · 7 days</div>
+    <h2>Does the bedroom get <em>quiet enough?</em></h2>
+    <p class="lede">WHO Environmental Noise Guidelines (2018) put indoor night below 30 dB and outdoor night below 40 dB. The chronic floor matters more than the peak.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">Noise · 30-min means · last 7 days</div>
+      <div class="chart-sub">Reference lines for WHO sleep thresholds.</div>
+      <div class="chart-canvas tall"><canvas id="house_noiseChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Noise dBA</div>
+        <div class="legend-item"><span class="legend-line" style="background:#5fb88a"></span>WHO indoor night (30)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#e8a04a"></span>WHO outdoor night (40)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#c4493a"></span>EPA daytime (55)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+    <div class="two-col">
+      <div class="chart-wrap"><div class="chart-title">Hourly noise pattern</div>
+        <div class="chart-sub">Mean and peak by hour.</div>
+        <div class="chart-canvas"><canvas id="house_hourlyNoise"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+      <div class="chart-wrap"><div class="chart-title">Daily noise summary</div>
+        <div class="chart-sub">Mean + 95th percentile.</div>
+        <div class="chart-canvas"><canvas id="house_dailyNoise"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+    </div>
+  </section>
+  <section><div class="section-label">Climate · thermal comfort</div>
+    <h2>Stable, tropical, <em>well-regulated.</em></h2>
+    <p class="lede">Temperature swings are usually narrow which suggests good thermal mass. Humidity above 60% RH is the threshold for mold and dust mites in tropical interiors.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">Temperature & relative humidity · last 7 days</div>
+      <div class="chart-sub">Mold-risk threshold marked at 60% RH.</div>
+      <div class="chart-canvas tall"><canvas id="house_climateChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#e8a04a"></span>Temperature °C</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Humidity %</div>
+        <div class="legend-item"><span class="legend-line" style="background:#d96a4f"></span>Mold-risk (60%)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+  </section>
+  <section><div class="section-label">Reference</div>
+    <h2>What you're being measured <em>against.</em></h2>
+    <table class="stdtable">
+      <thead><tr><th>Indicator</th><th>7-day reading</th><th>Reference</th><th>Source</th><th>Verdict</th></tr></thead>
+      <tbody id="house_stdTbody"><tr><td colspan="5" style="text-align:center;color:var(--muted)">Computing…</td></tr></tbody>
+    </table>
+  </section>
+</div>
+
+<!-- ===== OFFICE VIEW ===== -->
+<div class="view" id="view-office" data-device-id="19600" data-label="Office">
+  <header class="hero">
+    <div class="crumb"><span>● OFFICE</span> · SCK 19600 · MDG Bali · <span id="office_dateRange">last 7 days</span></div>
+    <h1>The office, <em>measured.</em></h1>
+    <div class="verdict">
+      <div class="verdict-text" id="office_verdictText">Pulling fresh data from the workshop sensor…</div>
+      <div class="verdict-meta" id="office_verdictMeta">
+        <b class="skel">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</b> data points<br>
+        <b class="skel">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</b> particulate readings<br>
+        <b>5</b> health-relevant indicators<br>
+        <b>WHO 2021</b> air quality reference<br>
+        <b>WHO 2018</b> noise reference<br>
+      </div>
+    </div>
+  </header>
+  <section><div class="section-label">At a glance</div>
+    <h2>The workshop, <em>scored.</em></h2>
+    <p class="lede">Same indicators, same standards — but a workspace is different from a bedroom. Different signal patterns, different what-matters.</p>
+    <div class="scorecard" id="office_scorecard"></div>
+  </section>
+  <section><div class="section-label">PM2.5 over 7 days</div>
+    <h2>What does <em>workshop air</em> look like?</h2>
+    <p class="lede">A shared workspace generates different particulates than a kitchen — voice, paper, occasional fabrication, breath. Thresholds remain the same; the patterns won't.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">PM<sub>2.5</sub> · 30-min means · last 7 days</div>
+      <div class="chart-sub">Same reference lines as house view.</div>
+      <div class="chart-canvas tall"><canvas id="office_pmChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>PM<sub>2.5</sub> measured</div>
+        <div class="legend-item"><span class="legend-line" style="background:#5fb88a"></span>WHO annual (5)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#e8a04a;opacity:.6"></span>WHO 24h (15)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#c4493a;opacity:.6"></span>EPA 24h NAAQS (35)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+    <div class="two-col">
+      <div class="chart-wrap"><div class="chart-title">Daily PM<sub>2.5</sub> means</div>
+        <div class="chart-sub">Color = WHO compliance.</div>
+        <div class="chart-canvas"><canvas id="office_dailyPm"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+      <div class="chart-wrap"><div class="chart-title">Hourly pattern</div>
+        <div class="chart-sub">Working-hours signature, if any.</div>
+        <div class="chart-canvas"><canvas id="office_hourlyPm"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+    </div>
+  </section>
+  <section><div class="section-label">Noise · 7 days</div>
+    <h2>How loud is the <em>working day?</em></h2>
+    <p class="lede">For workspaces, the WHO daytime intrusion threshold (55 dBA) becomes the relevant benchmark — chronic exposure above this affects cognitive performance and stress.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">Noise · 30-min means · last 7 days</div>
+      <div class="chart-sub">EPA daytime intrusion threshold marked.</div>
+      <div class="chart-canvas tall"><canvas id="office_noiseChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Noise dBA</div>
+        <div class="legend-item"><span class="legend-line" style="background:#5fb88a"></span>WHO indoor night (30)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#e8a04a"></span>WHO outdoor night (40)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#c4493a"></span>EPA daytime (55)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+    <div class="two-col">
+      <div class="chart-wrap"><div class="chart-title">Hourly noise pattern</div>
+        <div class="chart-sub">Should mirror working hours.</div>
+        <div class="chart-canvas"><canvas id="office_hourlyNoise"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+      <div class="chart-wrap"><div class="chart-title">Daily noise summary</div>
+        <div class="chart-sub">Mean + 95th percentile.</div>
+        <div class="chart-canvas"><canvas id="office_dailyNoise"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Computing…</div></div>
+    </div>
+  </section>
+  <section><div class="section-label">Climate · thermal comfort</div>
+    <h2>Workspace climate.</h2>
+    <p class="lede">Indoor work climate affects cognitive output. ASHRAE 55 puts comfort at 22–26°C; tropical workspaces typically run warmer with cooling either active or accepted.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">Temperature & relative humidity · last 7 days</div>
+      <div class="chart-sub">Mold-risk threshold marked at 60% RH.</div>
+      <div class="chart-canvas tall"><canvas id="office_climateChart"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#e8a04a"></span>Temperature °C</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Humidity %</div>
+        <div class="legend-item"><span class="legend-line" style="background:#d96a4f"></span>Mold-risk (60%)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Fetching…</div>
+    </div>
+  </section>
+  <section><div class="section-label">Reference</div>
+    <h2>What you're being measured <em>against.</em></h2>
+    <table class="stdtable">
+      <thead><tr><th>Indicator</th><th>7-day reading</th><th>Reference</th><th>Source</th><th>Verdict</th></tr></thead>
+      <tbody id="office_stdTbody"><tr><td colspan="5" style="text-align:center;color:var(--muted)">Computing…</td></tr></tbody>
+    </table>
+  </section>
+</div>
+
+<!-- ===== COMPARE VIEW ===== -->
+<div class="view" id="view-compare">
+  <header class="hero">
+    <div class="crumb">House · Office · <span>side by side</span></div>
+    <h1>Where you live <em>vs.</em> where you work.</h1>
+    <div class="verdict">
+      <div class="verdict-text" id="compare_verdictText">
+        Two sensors, same standards. The deltas tell you where each environment is doing better — and where one is dragging the other down on shared health metrics.
+      </div>
+      <div class="verdict-meta">
+        <b><span class="compare-house">●</span> House</b> · 19236<br>
+        <b><span class="compare-office">●</span> Office</b> · 19600<br>
+        <b>Δ</b> · House minus Office<br>
+      </div>
+    </div>
+  </header>
+  <section>
+    <div class="section-label">Indicator-by-indicator</div>
+    <h2>Same week, <em>two readings.</em></h2>
+    <p class="lede">7-day means computed identically for both sensors. Negative deltas mean the office reads lower (better, for most indicators); positive means the house reads lower.</p>
+    <div class="compare-grid" id="compare_grid">
+      <div class="compare-head">Indicator</div>
+      <div class="compare-head compare-house">House</div>
+      <div class="compare-head compare-office">Office</div>
+      <div class="compare-head">Δ House−Office</div>
+      <div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:32px">Loading both sensors…</div>
+    </div>
+  </section>
+  <section>
+    <div class="section-label">PM2.5 · overlay</div>
+    <h2>Air quality, <em>both spaces.</em></h2>
+    <p class="lede">Side-by-side time series reveals when sources are localized vs. ambient. Spikes that show up on both sensors usually mean outdoor (regional smoke, traffic). Spikes on only one mean an indoor source.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">PM<sub>2.5</sub> · 30-min · last 7 days</div>
+      <div class="chart-sub">House and office overlaid on one axis.</div>
+      <div class="chart-canvas tall"><canvas id="compare_pm"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#e8a04a"></span>House</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Office</div>
+        <div class="legend-item"><span class="legend-line" style="background:#e8a04a;opacity:.5"></span>WHO 24h (15)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Loading…</div>
+    </div>
+  </section>
+  <section>
+    <div class="section-label">Noise · overlay</div>
+    <h2>Quiet vs. <em>working day.</em></h2>
+    <p class="lede">The noise overlay is the most informative — house and office have inverse rhythms. House quiet during daytime work hours, office quiet at night. The shape of each curve tells you what each space is for.</p>
+    <div class="chart-wrap tall">
+      <div class="chart-title">Noise · 30-min · last 7 days</div>
+      <div class="chart-sub">Both sensors on one axis.</div>
+      <div class="chart-canvas tall"><canvas id="compare_noise"></canvas></div>
+      <div class="legend">
+        <div class="legend-item"><span class="legend-dot" style="background:#e8a04a"></span>House</div>
+        <div class="legend-item"><span class="legend-dot" style="background:#5fa8a8"></span>Office</div>
+        <div class="legend-item"><span class="legend-line" style="background:#5fb88a"></span>WHO indoor night (30)</div>
+        <div class="legend-item"><span class="legend-line" style="background:#c4493a"></span>EPA daytime (55)</div>
+      </div>
+      <div class="loading-overlay"><span class="spinner"></span>Loading…</div>
+    </div>
+  </section>
+  <section>
+    <div class="section-label">Hourly comparison</div>
+    <h2>The 24-hour <em>rhythm.</em></h2>
+    <div class="two-col">
+      <div class="chart-wrap"><div class="chart-title">PM2.5 by hour-of-day</div>
+        <div class="chart-sub">Cooking signature vs. work signature.</div>
+        <div class="chart-canvas"><canvas id="compare_hpm"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Loading…</div></div>
+      <div class="chart-wrap"><div class="chart-title">Noise by hour-of-day</div>
+        <div class="chart-sub">Inverse curves expected.</div>
+        <div class="chart-canvas"><canvas id="compare_hn"></canvas></div>
+        <div class="loading-overlay"><span class="spinner"></span>Loading…</div></div>
+    </div>
+  </section>
+</div>
+
+<!-- ===== ACTIONS (always visible) ===== -->
+<section>
+  <div class="section-label">What this means for you</div>
+  <h2>Three things <em>worth doing.</em></h2>
+  <div class="actions">
+    <div class="action">
+      <div class="action-num">01</div>
+      <div class="action-title">Investigate the night-noise source at home</div>
+      <p>The chronic 40+ dBA night floor is the highest-evidence health signal in the house data. WHO ties chronic Lnight &gt;40 dB to measurable cardiovascular risk. Identifying the source (traffic, pump, surf, frogs) determines whether the fix is structural, mechanical, or behavioral.</p>
+    </div>
+    <div class="action">
+      <div class="action-num">02</div>
+      <div class="action-title">Improve kitchen extraction</div>
+      <p>Cooking spikes don't drag daily averages over WHO limits, but the brief peaks (often &gt;100 µg/m³) are what your lungs feel during meal prep. A vented range hood or HEPA purifier would cut peak exposure by ~80%.</p>
+    </div>
+    <div class="action">
+      <div class="action-num">03</div>
+      <div class="action-title">Use the office–house delta as a diagnostic</div>
+      <p>If both sensors spike together, the source is regional (traffic, biomass smoke, dust). If only one spikes, the source is local. This is what citizen sensing is for — turning two cheap kits into a triangulation system. Lean into it.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="foot-grid">
+    <div>
+      <h4>Method</h4>
+      Live data from Smart Citizen Platform API (api.smartcitizen.me/v0). Two devices: SCK 19236 (house) and SCK 19600 (office). Both are SEN5x particulate, SHT31 temp/RH, ICS43432 noise, AS7731 UV, MPL3115A2 pressure. Time series rolled up to 30-minute means server-side. Local time UTC+8 (Bali). Page auto-refreshes every 5 minutes. Public read access — no API key required.
+    </div>
+    <div>
+      <h4>Sources</h4>
+      WHO Global Air Quality Guidelines 2021 ·<br>
+      WHO Environmental Noise Guidelines for the European Region 2018 ·<br>
+      WHO Housing &amp; Health Guidelines 2018 ·<br>
+      US EPA NAAQS PM ·<br>
+      ASHRAE Standard 55 (thermal comfort) ·<br>
+      NIOSH occupational noise exposure
+    </div>
+    <div>
+      <h4>Built by</h4>
+      <a href="https://github.com/mdg-bali/homesensortest">mdg-bali/homesensortest</a><br>
+      Sensors: <a href="https://smartcitizen.me/kits/19236">19236 House</a> · <a href="https://smartcitizen.me/kits/19600">19600 Office</a><br>
+      Smart Citizen Kit · open citizen sensing<br>
+      Fab Lab Barcelona / IAAC origin<br>
+      <span style="opacity:.6">Single-point sensors. ±10–15% from regulatory-grade instruments. Trends and relative magnitudes are reliable.</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+'use strict';
+// ============================================================
+// CONFIG
+// ============================================================
+const API_BASE = 'https://api.smartcitizen.me/v0';
+const REFRESH_MS = 5 * 60 * 1000;
+
+const DEVICES = [
+  {slug:'house',  id:19236, label:'House',  color:'#e8a04a'},
+  {slug:'office', id:19600, label:'Office', color:'#5fa8a8'},
+];
+
+const SENSOR_NAMES = {
+  PM25:  ['PM 2.5','PM2.5'],
+  PM10:  ['PM 10','PM10'],
+  Temp:  ['Air Temperature','Temperature'],
+  RH:    ['Relative Humidity','Humidity'],
+  Noise: ['Noise Level','Noise'],
+};
+
+// ============================================================
+// CHART.JS DEFAULTS
+// ============================================================
+Chart.defaults.color = '#8a948c';
+Chart.defaults.font.family = 'JetBrains Mono, monospace';
+Chart.defaults.font.size = 10;
+Chart.defaults.borderColor = '#2a3138';
+const gridStyle = {color:'rgba(42,49,56,0.6)', drawTicks:false};
+const tickStyle = {padding:8, color:'#8a948c'};
+
+// ============================================================
+// API
+// ============================================================
+async function api(path){
+  const url = path.startsWith('http') ? path : API_BASE + path;
+  const r = await fetch(url, {headers:{'Accept':'application/json'}});
+  if(!r.ok) throw new Error(`API ${path}: ${r.status} ${r.statusText}`);
+  return r.json();
+}
+async function fetchDevice(id){ return api(`/devices/${id}`); }
+async function fetchReadings(deviceId, sensorId, fromIso, toIso, rollup='30m'){
+  const url = `/devices/${deviceId}/readings?sensor_id=${sensorId}&from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&rollup=${rollup}`;
+  const r = await api(url);
+  return r.readings || [];
+}
+function resolveSensorIds(device){
+  const sensors = (device.data && device.data.sensors) || device.sensors || [];
+  const ids = {};
+  for(const [key, names] of Object.entries(SENSOR_NAMES)){
+    const match = sensors.find(s => names.some(n =>
+      (s.name||'').includes(n) || (s.description||'').includes(n)));
+    if(match) ids[key] = match.id;
+  }
+  return ids;
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function pad(n){return String(n).padStart(2,'0')}
+function toLocalBali(iso){
+  const d = new Date(iso);
+  const t = new Date(d.getTime() + 8*3600*1000);
+  return {
+    label: `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}-${pad(t.getUTCDate())} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`,
+    hour: t.getUTCHours(),
+    date: `${t.getUTCFullYear()}-${pad(t.getUTCMonth()+1)}-${pad(t.getUTCDate())}`,
+  };
+}
+function alignSeries(series){
+  const all = new Set();
+  for(const arr of Object.values(series)) for(const r of arr) all.add(r[0]);
+  const keys = [...all].sort();
+  const lookup = {};
+  for(const [k,arr] of Object.entries(series)) lookup[k] = new Map(arr);
+  const out = {ts_local:[], PM25:[], PM10:[], Temp:[], RH:[], Noise:[], _meta:[]};
+  for(const ts of keys){
+    const m = toLocalBali(ts);
+    out.ts_local.push(m.label); out._meta.push(m);
+    for(const k of ['PM25','PM10','Temp','RH','Noise']){
+      const v = lookup[k] ? lookup[k].get(ts) : null;
+      out[k].push(v==null ? null : Number(v));
+    }
+  }
+  return out;
+}
+function stats(arr){
+  const v = arr.filter(x => x!=null && !isNaN(x));
+  if(!v.length) return {n:0, mean:null, median:null, min:null, max:null, p95:null};
+  const sorted = [...v].sort((a,b)=>a-b);
+  const sum = v.reduce((a,b)=>a+b,0);
+  return {n:v.length, mean:sum/v.length, median:sorted[Math.floor(sorted.length/2)],
+    min:sorted[0], max:sorted[sorted.length-1], p95:sorted[Math.floor(sorted.length*0.95)]};
+}
+function computeDaily(ts){
+  const groups = {};
+  for(let i=0;i<ts.ts_local.length;i++){
+    const d = ts._meta[i].date;
+    if(!groups[d]) groups[d] = {PM25:[], PM10:[], Temp:[], RH:[], Noise:[]};
+    for(const k of ['PM25','PM10','Temp','RH','Noise']) if(ts[k][i]!=null) groups[d][k].push(ts[k][i]);
+  }
+  const dates = Object.keys(groups).sort();
+  const out = {date:dates, PM25_mean:[], PM25_max:[], PM10_mean:[], Temp_mean:[],
+    Temp_min:[], Temp_max:[], RH_mean:[], RH_max:[], Noise_mean:[], Noise_max:[], Noise_p95:[]};
+  for(const d of dates){
+    const g = groups[d];
+    const sPM25 = stats(g.PM25), sPM10 = stats(g.PM10),
+          sT = stats(g.Temp), sRH = stats(g.RH), sN = stats(g.Noise);
+    out.PM25_mean.push(sPM25.mean); out.PM25_max.push(sPM25.max);
+    out.PM10_mean.push(sPM10.mean);
+    out.Temp_mean.push(sT.mean); out.Temp_min.push(sT.min); out.Temp_max.push(sT.max);
+    out.RH_mean.push(sRH.mean); out.RH_max.push(sRH.max);
+    out.Noise_mean.push(sN.mean); out.Noise_max.push(sN.max); out.Noise_p95.push(sN.p95);
+  }
+  return out;
+}
+function computeHourly(ts){
+  const buckets = Array.from({length:24}, ()=>({PM25:[], Noise:[], Temp:[], RH:[]}));
+  for(let i=0;i<ts.ts_local.length;i++){
+    const h = ts._meta[i].hour;
+    for(const k of ['PM25','Noise','Temp','RH']) if(ts[k][i]!=null) buckets[h][k].push(ts[k][i]);
+  }
+  return {
+    hour:[...Array(24).keys()],
+    PM25:buckets.map(b=>stats(b.PM25).mean),
+    Noise:buckets.map(b=>stats(b.Noise).mean),
+    Noise_max:buckets.map(b=>stats(b.Noise).max),
+    Temp:buckets.map(b=>stats(b.Temp).mean),
+    RH:buckets.map(b=>stats(b.RH).mean),
+  };
+}
+function dayOnly(s){return s ? s.slice(8,10)+'/'+s.slice(5,7) : ''}
+function fmt(v, dp=1){return v==null||isNaN(v) ? '—' : Number(v).toFixed(dp)}
+
+// ============================================================
+// CHARTS
+// ============================================================
+const charts = {};
+function destroyChart(id){ if(charts[id]){ charts[id].destroy(); delete charts[id]; } }
+
+function tsAxis(){
+  return {grid:gridStyle, ticks:{...tickStyle,
+    callback:function(v,i){const l=this.getLabelForValue(v); return i%48===0?dayOnly(l):''},
+    maxRotation:0, autoSkip:false}};
+}
+
+function renderPm(canvasId, ts, color){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'line',
+    data:{labels:ts.ts_local, datasets:[
+      {label:'PM2.5', data:ts.PM25, borderColor:color,
+       backgroundColor:color+'26', borderWidth:1.5, pointRadius:0, fill:true, tension:0.2, spanGaps:true},
+      {label:'WHO annual', data:Array(ts.ts_local.length).fill(5),
+        borderColor:'#5fb88a', borderWidth:1, borderDash:[6,4], pointRadius:0},
+      {label:'WHO 24h', data:Array(ts.ts_local.length).fill(15),
+        borderColor:'rgba(232,160,74,0.5)', borderWidth:1, borderDash:[6,4], pointRadius:0},
+      {label:'EPA 24h', data:Array(ts.ts_local.length).fill(35),
+        borderColor:'rgba(196,73,58,0.6)', borderWidth:1, borderDash:[6,4], pointRadius:0},
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},
+        tooltip:{backgroundColor:'#0f1417', borderColor:color, borderWidth:1,
+          callbacks:{label:c=>c.dataset.label+': '+fmt(c.parsed.y,2)+' µg/m³'}}},
+      scales:{x:tsAxis(), y:{grid:gridStyle, ticks:tickStyle, suggestedMax:60, beginAtZero:true,
+           title:{display:true, text:'µg/m³', color:'#8a948c'}}}}
+  });
+}
+
+function renderDailyPm(canvasId, daily){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    data:{labels:daily.date.map(d=>d.slice(5)),
+      datasets:[{label:'Daily mean',
+        data:daily.PM25_mean.map(v=>v==null?null:+v.toFixed(2)),
+        backgroundColor:daily.PM25_mean.map(v=>v==null?'#2a3138':v>15?'#c4493a':v>5?'#e8a04a':'#5fb88a'),
+        borderRadius:2}]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{backgroundColor:'#0f1417', borderColor:'#e8a04a', borderWidth:1}},
+      scales:{x:{grid:{display:false}, ticks:tickStyle},
+        y:{grid:gridStyle, ticks:tickStyle, beginAtZero:true,
+           title:{display:true, text:'µg/m³', color:'#8a948c'}}}},
+    plugins:[{id:'whoLine', afterDraw(chart){
+      const {ctx, chartArea, scales} = chart;
+      [{v:5,c:'#5fb88a',l:'WHO annual'},{v:15,c:'#e8a04a',l:'WHO 24h'}].forEach(line=>{
+        const y = scales.y.getPixelForValue(line.v);
+        if(y < chartArea.bottom && y > chartArea.top){
+          ctx.save(); ctx.strokeStyle=line.c; ctx.setLineDash([4,4]); ctx.lineWidth=1;
+          ctx.beginPath(); ctx.moveTo(chartArea.left, y); ctx.lineTo(chartArea.right, y); ctx.stroke();
+          ctx.fillStyle=line.c; ctx.font='10px JetBrains Mono';
+          ctx.fillText(line.l, chartArea.right-60, y-4); ctx.restore();
+        }
+      });
+    }}]
+  });
+}
+
+function renderHourlyPm(canvasId, hourly, color){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    data:{labels:hourly.hour.map(h=>String(h).padStart(2,'0')+'h'),
+      datasets:[{label:'Mean PM2.5', data:hourly.PM25.map(v=>v==null?null:+v.toFixed(2)),
+        backgroundColor:hourly.PM25.map(v=>v==null?'#2a3138':v>10?'#e8a04a':color), borderRadius:2}]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{backgroundColor:'#0f1417', borderColor:color, borderWidth:1}},
+      scales:{x:{grid:{display:false}, ticks:{...tickStyle, callback:function(v,i){return i%3===0?this.getLabelForValue(v):''}, maxRotation:0}},
+        y:{grid:gridStyle, ticks:tickStyle, beginAtZero:true,
+           title:{display:true, text:'µg/m³', color:'#8a948c'}}}}
+  });
+}
+
+function renderNoise(canvasId, ts, color){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'line',
+    data:{labels:ts.ts_local, datasets:[
+      {label:'Noise dBA', data:ts.Noise, borderColor:color,
+       backgroundColor:color+'1f', borderWidth:1.5, pointRadius:0, fill:true, tension:0.2, spanGaps:true},
+      {label:'WHO indoor night', data:Array(ts.ts_local.length).fill(30),
+        borderColor:'#5fb88a', borderWidth:1, borderDash:[6,4], pointRadius:0},
+      {label:'WHO outdoor night', data:Array(ts.ts_local.length).fill(40),
+        borderColor:'#e8a04a', borderWidth:1, borderDash:[6,4], pointRadius:0},
+      {label:'EPA daytime', data:Array(ts.ts_local.length).fill(55),
+        borderColor:'rgba(196,73,58,0.6)', borderWidth:1, borderDash:[6,4], pointRadius:0},
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}, tooltip:{backgroundColor:'#0f1417', borderColor:color, borderWidth:1}},
+      scales:{x:tsAxis(),
+        y:{grid:gridStyle, ticks:tickStyle, min:25, max:90,
+           title:{display:true, text:'dBA', color:'#8a948c'}}}}
+  });
+}
+
+function renderHourlyNoise(canvasId, hourly, color){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    data:{labels:hourly.hour.map(h=>String(h).padStart(2,'0')+'h'),
+      datasets:[
+        {label:'Mean', data:hourly.Noise.map(v=>v==null?null:+v.toFixed(2)),
+          backgroundColor:color, borderRadius:2, order:2},
+        {label:'Peak', data:hourly.Noise_max.map(v=>v==null?null:+v.toFixed(2)),
+          type:'line', borderColor:'#e8a04a', borderWidth:1.5, pointRadius:2,
+          pointBackgroundColor:'#e8a04a', fill:false, tension:0.3, order:1}
+      ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:true, labels:{color:'#8a948c', font:{family:'JetBrains Mono',size:10}}},
+        tooltip:{backgroundColor:'#0f1417', borderColor:color, borderWidth:1}},
+      scales:{x:{grid:{display:false}, ticks:{...tickStyle, callback:function(v,i){return i%3===0?this.getLabelForValue(v):''}, maxRotation:0}},
+        y:{grid:gridStyle, ticks:tickStyle, min:20, suggestedMax:90,
+           title:{display:true, text:'dBA', color:'#8a948c'}}}}
+  });
+}
+
+function renderDailyNoise(canvasId, daily, color){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    data:{labels:daily.date.map(d=>d.slice(5)),
+      datasets:[
+        {label:'Mean dBA', data:daily.Noise_mean.map(v=>v==null?null:+v.toFixed(2)),
+          backgroundColor:color, borderRadius:2, order:2},
+        {label:'95th %ile', data:daily.Noise_p95.map(v=>v==null?null:+v.toFixed(2)),
+          type:'line', borderColor:'#e8a04a', borderWidth:1.5, pointRadius:3,
+          pointBackgroundColor:'#e8a04a', fill:false, order:1, tension:0.3},
+      ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:true, labels:{color:'#8a948c', font:{family:'JetBrains Mono',size:10}}},
+        tooltip:{backgroundColor:'#0f1417', borderColor:color, borderWidth:1}},
+      scales:{x:{grid:{display:false}, ticks:tickStyle},
+        y:{grid:gridStyle, ticks:tickStyle, beginAtZero:true,
+           title:{display:true, text:'dBA', color:'#8a948c'}}}}
+  });
+}
+
+function renderClimate(canvasId, ts){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'line',
+    data:{labels:ts.ts_local, datasets:[
+      {label:'Temp °C', data:ts.Temp, borderColor:'#e8a04a',
+       backgroundColor:'rgba(232,160,74,0.05)', borderWidth:1.5, pointRadius:0,
+       fill:false, yAxisID:'y', tension:0.3, spanGaps:true},
+      {label:'RH %', data:ts.RH, borderColor:'#5fa8a8',
+       backgroundColor:'rgba(95,168,168,0.05)', borderWidth:1.5, pointRadius:0,
+       fill:false, yAxisID:'y1', tension:0.3, spanGaps:true},
+      {label:'Mold risk 60%', data:Array(ts.ts_local.length).fill(60),
+       borderColor:'#d96a4f', borderWidth:1, borderDash:[6,4], pointRadius:0,
+       fill:false, yAxisID:'y1'},
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index', intersect:false},
+      plugins:{legend:{display:false}, tooltip:{backgroundColor:'#0f1417', borderColor:'#e8a04a', borderWidth:1}},
+      scales:{x:tsAxis(),
+        y:{position:'left', grid:gridStyle, ticks:{...tickStyle, color:'#e8a04a'}, suggestedMin:24, suggestedMax:32,
+           title:{display:true, text:'°C', color:'#e8a04a'}},
+        y1:{position:'right', grid:{display:false}, ticks:{...tickStyle, color:'#5fa8a8'}, suggestedMin:40, suggestedMax:80,
+            title:{display:true, text:'% RH', color:'#5fa8a8'}}}}
+  });
+}
+
+// COMPARE OVERLAY CHARTS
+function renderComparePm(canvasId, h, o){
+  destroyChart(canvasId);
+  // Use union of timestamps
+  const allTs = new Set([...h.ts_local, ...o.ts_local]);
+  const labels = [...allTs].sort();
+  const hMap = new Map(h.ts_local.map((t,i)=>[t,h.PM25[i]]));
+  const oMap = new Map(o.ts_local.map((t,i)=>[t,o.PM25[i]]));
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'line',
+    data:{labels, datasets:[
+      {label:'House', data:labels.map(t=>hMap.get(t) ?? null), borderColor:'#e8a04a',
+       backgroundColor:'rgba(232,160,74,0.08)', borderWidth:1.5, pointRadius:0, fill:false, tension:0.2, spanGaps:true},
+      {label:'Office', data:labels.map(t=>oMap.get(t) ?? null), borderColor:'#5fa8a8',
+       backgroundColor:'rgba(95,168,168,0.08)', borderWidth:1.5, pointRadius:0, fill:false, tension:0.2, spanGaps:true},
+      {label:'WHO 24h (15)', data:Array(labels.length).fill(15),
+       borderColor:'rgba(232,160,74,0.5)', borderWidth:1, borderDash:[6,4], pointRadius:0},
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},
+        tooltip:{backgroundColor:'#0f1417', borderColor:'#e8a04a', borderWidth:1,
+          callbacks:{label:c=>c.dataset.label+': '+fmt(c.parsed.y,2)+' µg/m³'}}},
+      scales:{x:tsAxis(),
+        y:{grid:gridStyle, ticks:tickStyle, suggestedMax:50, beginAtZero:true,
+           title:{display:true, text:'µg/m³', color:'#8a948c'}}}}
+  });
+}
+
+function renderCompareNoise(canvasId, h, o){
+  destroyChart(canvasId);
+  const allTs = new Set([...h.ts_local, ...o.ts_local]);
+  const labels = [...allTs].sort();
+  const hMap = new Map(h.ts_local.map((t,i)=>[t,h.Noise[i]]));
+  const oMap = new Map(o.ts_local.map((t,i)=>[t,o.Noise[i]]));
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'line',
+    data:{labels, datasets:[
+      {label:'House', data:labels.map(t=>hMap.get(t) ?? null), borderColor:'#e8a04a',
+       borderWidth:1.5, pointRadius:0, fill:false, tension:0.2, spanGaps:true},
+      {label:'Office', data:labels.map(t=>oMap.get(t) ?? null), borderColor:'#5fa8a8',
+       borderWidth:1.5, pointRadius:0, fill:false, tension:0.2, spanGaps:true},
+      {label:'WHO indoor night (30)', data:Array(labels.length).fill(30),
+       borderColor:'#5fb88a', borderWidth:1, borderDash:[6,4], pointRadius:0},
+      {label:'EPA daytime (55)', data:Array(labels.length).fill(55),
+       borderColor:'rgba(196,73,58,0.6)', borderWidth:1, borderDash:[6,4], pointRadius:0},
+    ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},
+        tooltip:{backgroundColor:'#0f1417', borderColor:'#e8a04a', borderWidth:1}},
+      scales:{x:tsAxis(),
+        y:{grid:gridStyle, ticks:tickStyle, min:25, max:90,
+           title:{display:true, text:'dBA', color:'#8a948c'}}}}
+  });
+}
+
+function renderCompareHourly(canvasId, hHourly, oHourly, key, axisLabel){
+  destroyChart(canvasId);
+  charts[canvasId] = new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    data:{labels:hHourly.hour.map(h=>String(h).padStart(2,'0')+'h'),
+      datasets:[
+        {label:'House', data:hHourly[key].map(v=>v==null?null:+v.toFixed(2)),
+          backgroundColor:'rgba(232,160,74,0.6)', borderRadius:2},
+        {label:'Office', data:oHourly[key].map(v=>v==null?null:+v.toFixed(2)),
+          backgroundColor:'rgba(95,168,168,0.6)', borderRadius:2},
+      ]},
+    options:{responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:true, labels:{color:'#8a948c', font:{family:'JetBrains Mono',size:10}}},
+        tooltip:{backgroundColor:'#0f1417', borderColor:'#e8a04a', borderWidth:1}},
+      scales:{x:{grid:{display:false}, ticks:{...tickStyle, callback:function(v,i){return i%3===0?this.getLabelForValue(v):''}, maxRotation:0}},
+        y:{grid:gridStyle, ticks:tickStyle, beginAtZero:true,
+           title:{display:true, text:axisLabel, color:'#8a948c'}}}}
+  });
+}
+
+// ============================================================
+// SCORECARD + STDTABLE PER DEVICE
+// ============================================================
+function buildScorecard(prefix, ts, daily){
+  const sPM = stats(ts.PM25), sT = stats(ts.Temp), sRH = stats(ts.RH);
+  const nightNoise = [];
+  for(let i=0;i<ts._meta.length;i++){
+    const h = ts._meta[i].hour;
+    if((h>=22 || h<6) && ts.Noise[i]!=null) nightNoise.push(ts.Noise[i]);
+  }
+  const sNN = stats(nightNoise), sN = stats(ts.Noise);
+  const overWho24 = (daily.PM25_mean||[]).filter(v=>v!=null && v>15).length;
+  const rhOver60 = ts.RH.filter(v=>v!=null && v>60).length;
+  const rhTotal = ts.RH.filter(v=>v!=null).length;
+
+  // PM
+  let pmStatus, pmNote;
+  if(!sPM.n){pmStatus = ['…','status-na']; pmNote='No particulate data in window.';}
+  else if(overWho24===0 && sPM.mean<=5){pmStatus = ['Healthy','status-good']; pmNote=`Below WHO 24h every day. Median ${fmt(sPM.median)} µg/m³.`;}
+  else if(overWho24===0){pmStatus = ['Just over annual','status-watch']; pmNote=`Daily means below WHO 24h. Annual proxy slightly over WHO 5.`;}
+  else {pmStatus = ['Concern','status-concern']; pmNote=`${overWho24} day(s) exceed WHO 24h limit (15 µg/m³).`;}
+
+  // Temp
+  let tStatus, tNote;
+  if(!sT.n){tStatus = ['…','status-na']; tNote='No temp data.';}
+  else {tStatus = ['Tropical normal','status-good']; tNote=`Range ${fmt(sT.min)}–${fmt(sT.max)}°C. Outside WHO 18–24°C band; expected for Bali.`;}
+
+  // RH
+  let rhStatus, rhNote;
+  if(!sRH.n){rhStatus = ['…','status-na']; rhNote='No humidity data.';}
+  else if(sRH.mean<=60 && rhOver60/rhTotal < 0.2){rhStatus = ['Edge of band','status-watch']; rhNote=`In WHO 30–60%. ${(100*rhOver60/rhTotal).toFixed(0)}% of samples >60% (mold-risk).`;}
+  else {rhStatus = ['Above range','status-concern']; rhNote=`Mean above 60% — favors mold/dust mites in tropical interiors.`;}
+
+  // Noise
+  let nStatus, nNote;
+  if(!sNN.n){nStatus = ['…','status-na']; nNote='No noise data.';}
+  else if(sNN.mean>40){
+    const over45 = nightNoise.filter(v=>v>45).length;
+    nStatus = ['Above WHO sleep guideline','status-concern'];
+    nNote=`WHO indoor night = 30 dB. Exceed 45 dBA on ${over45}/${sNN.n} night samples.`;
+  }
+  else if(sNN.mean>30){nStatus = ['Watch','status-watch']; nNote=`Outdoor night OK; indoor (30 dB) exceeded.`;}
+  else {nStatus = ['Quiet','status-good']; nNote=`Below WHO night thresholds.`;}
+
+  document.getElementById(`${prefix}_scorecard`).innerHTML = `
+    <div class="score">
+      <div class="score-name">PM<sub>2.5</sub> · Air</div>
+      <div class="score-value">${fmt(sPM.mean)}</div>
+      <div class="score-unit">µg/m³ · 7-day mean</div>
+      <div class="score-status ${pmStatus[1]}">${pmStatus[0]}</div>
+      <div class="score-note">${pmNote}</div>
+    </div>
+    <div class="score">
+      <div class="score-name">Temp · Thermal</div>
+      <div class="score-value">${fmt(sT.mean)}</div>
+      <div class="score-unit">°C · 7-day mean</div>
+      <div class="score-status ${tStatus[1]}">${tStatus[0]}</div>
+      <div class="score-note">${tNote}</div>
+    </div>
+    <div class="score">
+      <div class="score-name">RH · Humidity</div>
+      <div class="score-value">${fmt(sRH.mean,0)}</div>
+      <div class="score-unit">% · 7-day mean</div>
+      <div class="score-status ${rhStatus[1]}">${rhStatus[0]}</div>
+      <div class="score-note">${rhNote}</div>
+    </div>
+    <div class="score">
+      <div class="score-name">Noise · Night</div>
+      <div class="score-value">${fmt(sNN.mean)}</div>
+      <div class="score-unit">dBA · 22-06h mean</div>
+      <div class="score-status ${nStatus[1]}">${nStatus[0]}</div>
+      <div class="score-note">${nNote}</div>
+    </div>
+    <div class="score">
+      <div class="score-name">UV · Indoor</div>
+      <div class="score-value">~0</div>
+      <div class="score-unit">UVA/B/C · negligible</div>
+      <div class="score-status status-good">Not relevant</div>
+      <div class="score-note">Sensor is indoors. UV exposure essentially zero.</div>
+    </div>`;
+
+  return {sPM, sT, sRH, sNN, sN, overWho24, rhOver60, rhTotal};
+}
+
+function buildStdTable(prefix, ts, daily, isOffice){
+  const sPM = stats(ts.PM25), sPM10 = stats(ts.PM10);
+  const sT = stats(ts.Temp), sRH = stats(ts.RH);
+  const nightNoise = [];
+  for(let i=0;i<ts._meta.length;i++){
+    const h = ts._meta[i].hour;
+    if((h>=22 || h<6) && ts.Noise[i]!=null) nightNoise.push(ts.Noise[i]);
+  }
+  const sNN = stats(nightNoise), sN = stats(ts.Noise);
+  const dailyPm = daily.PM25_mean.filter(v=>v!=null);
+  const dailyPm10 = daily.PM10_mean.filter(v=>v!=null);
+  const dMin = dailyPm.length ? Math.min(...dailyPm) : null, dMax = dailyPm.length ? Math.max(...dailyPm) : null;
+  const p10Min = dailyPm10.length ? Math.min(...dailyPm10) : null, p10Max = dailyPm10.length ? Math.max(...dailyPm10) : null;
+
+  const rows = [
+    ['PM<sub>2.5</sub> daily',
+      dMin==null ? '—' : `${fmt(dMin)} – ${fmt(dMax)} µg/m³ (mean ${fmt(sPM.mean)})`,
+      '15 µg/m³ (24h)', 'WHO AQG 2021',
+      dMax==null ? 'pill-na|No data' : dMax<=15 ? 'pill-good|Compliant' : 'pill-concern|Exceeds'],
+    ['PM<sub>2.5</sub> annual',
+      sPM.n ? `${fmt(sPM.mean)} µg/m³ (week proxy)` : '—',
+      '5 µg/m³ (annual)', 'WHO AQG 2021',
+      !sPM.n ? 'pill-na|No data' : sPM.mean>5 ? 'pill-watch|Just over' : 'pill-good|Compliant'],
+    ['PM<sub>10</sub> daily',
+      p10Min==null ? '—' : `${fmt(p10Min)} – ${fmt(p10Max)} µg/m³`,
+      '45 µg/m³ (24h)', 'WHO AQG 2021',
+      p10Max==null ? 'pill-na|No data' : p10Max<=45 ? 'pill-good|Compliant' : 'pill-concern|Exceeds'],
+    ['Indoor temperature',
+      sT.n ? `${fmt(sT.min)} – ${fmt(sT.max)} °C` : '—',
+      isOffice ? '22 – 26 °C (work comfort)' : '18 – 24 °C (residential)',
+      isOffice ? 'ASHRAE 55' : 'WHO Housing 2018',
+      'pill-watch|Tropical context'],
+    ['Relative humidity',
+      sRH.n ? `${fmt(sRH.min)} – ${fmt(sRH.max)} % (mean ${fmt(sRH.mean,0)})` : '—',
+      '30 – 60 %', 'EPA / ASHRAE 55',
+      !sRH.n ? 'pill-na|No data' : sRH.mean<=60 ? 'pill-watch|Edge of band' : 'pill-concern|Above'],
+    [isOffice ? 'Noise · daytime' : 'Noise · night indoor',
+      sN.n ? `${isOffice ? fmt(sN.mean) : fmt(sNN.mean)} dBA mean` : '—',
+      isOffice ? '55 dB intrusion' : '30 dB Lnight indoor',
+      isOffice ? 'US EPA' : 'WHO ENG 2018',
+      !sN.n ? 'pill-na|No data' : (isOffice ? (sN.mean>55?'pill-concern|Exceeds':'pill-good|Compliant') : (sNN.mean>30?'pill-concern|Exceeds':'pill-good|Compliant'))],
+    ['Noise · outdoor night',
+      sNN.n ? `${fmt(sNN.mean)} dBA mean` : '—',
+      '40 dB Lnight outdoor', 'WHO ENG 2018',
+      !sNN.n ? 'pill-na|No data' : sNN.mean>40 ? 'pill-concern|Exceeds' : 'pill-good|Compliant'],
+    ['Noise peaks',
+      sN.n ? `${fmt(sN.max)} dBA max event` : '—',
+      '85 dB occupational ceiling', 'NIOSH',
+      !sN.n ? 'pill-na|No data' : sN.max>=85 ? 'pill-watch|Brief, episodic' : 'pill-good|Compliant'],
+  ];
+  document.getElementById(`${prefix}_stdTbody`).innerHTML = rows.map(r=>{
+    const [pcls,plabel] = r[4].split('|');
+    return `<tr><td class="metric">${r[0]}</td><td class="value">${r[1]}</td><td class="value">${r[2]}</td><td>${r[3]}</td><td><span class="pill ${pcls}">${plabel}</span></td></tr>`;
+  }).join('');
+}
+
+function updateVerdictText(prefix, ts, scoreData, label){
+  const sNN = scoreData.sNN, sPM = scoreData.sPM;
+  let txt;
+  if(prefix==='house'){
+    if(sNN.mean > 40){
+      txt = `The air is fine. Cooking shows up cleanly. The thing the data <strong>actually</strong> wants you to look at is night-time noise — your bedroom is consistently above WHO sleep guidelines (${fmt(sNN.mean)} dBA mean vs 30 dB indoor target).`;
+    } else {
+      txt = `Five environmental indicators read against international health references. Refresh updates pull straight from sensor 19236.`;
+    }
+  } else {
+    if(sPM.mean > 15){
+      txt = `Workshop air is running over WHO daily guidelines. Worth tracing the source — fabrication, ventilation, or regional ambient.`;
+    } else {
+      txt = `Workshop conditions read against international standards adapted for occupational use (ASHRAE 55, EPA daytime).`;
+    }
+  }
+  document.getElementById(`${prefix}_verdictText`).innerHTML = txt;
+}
+
+function updateVerdictMeta(prefix, samples, pmSamples, fromIso, toIso){
+  document.getElementById(`${prefix}_verdictMeta`).innerHTML = `
+    <b>${samples.toLocaleString()}</b> data points<br>
+    <b>${pmSamples.toLocaleString()}</b> particulate readings<br>
+    <b>5</b> health-relevant indicators<br>
+    <b>WHO 2021</b> air quality reference<br>
+    <b>WHO 2018</b> noise reference`;
+  document.getElementById(`${prefix}_dateRange`).textContent =
+    `${fromIso.slice(5,10)} → ${toIso.slice(5,10)}`;
+}
+
+// ============================================================
+// COMPARE BUILDER
+// ============================================================
+function buildCompareGrid(houseTs, officeTs){
+  const rows = [];
+  function row(label, hVal, oVal, unit, dp=1, betterLow=true){
+    if(hVal==null || oVal==null){
+      return [label, hVal==null?'—':fmt(hVal,dp)+' '+unit, oVal==null?'—':fmt(oVal,dp)+' '+unit, '—'];
+    }
+    const delta = hVal - oVal;
+    const cls = Math.abs(delta) < 0.05 ? 'delta-flat' : (delta>0 === betterLow ? 'delta-up' : 'delta-down');
+    const sign = delta>=0 ? '+' : '';
+    return [label, fmt(hVal,dp)+' '+unit, fmt(oVal,dp)+' '+unit, `<span class="${cls}">${sign}${fmt(delta,dp)} ${unit}</span>`];
+  }
+  // Compute stats
+  const hPM = stats(houseTs.PM25), oPM = stats(officeTs.PM25);
+  const hPM10 = stats(houseTs.PM10), oPM10 = stats(officeTs.PM10);
+  const hT = stats(houseTs.Temp), oT = stats(officeTs.Temp);
+  const hRH = stats(houseTs.RH), oRH = stats(officeTs.RH);
+  const hN = stats(houseTs.Noise), oN = stats(officeTs.Noise);
+  // Night noise
+  const hNN = stats(houseTs.Noise.filter((v,i)=>{const h=houseTs._meta[i].hour; return v!=null && (h>=22 || h<6)}));
+  const oNN = stats(officeTs.Noise.filter((v,i)=>{const h=officeTs._meta[i].hour; return v!=null && (h>=22 || h<6)}));
+  // Day noise (09-18)
+  const hND = stats(houseTs.Noise.filter((v,i)=>{const h=houseTs._meta[i].hour; return v!=null && h>=9 && h<18}));
+  const oND = stats(officeTs.Noise.filter((v,i)=>{const h=officeTs._meta[i].hour; return v!=null && h>=9 && h<18}));
+
+  rows.push(row('PM<sub>2.5</sub> mean', hPM.mean, oPM.mean, 'µg/m³', 2));
+  rows.push(row('PM<sub>2.5</sub> max', hPM.max, oPM.max, 'µg/m³', 1));
+  rows.push(row('PM<sub>10</sub> mean', hPM10.mean, oPM10.mean, 'µg/m³', 2));
+  rows.push(row('Temperature mean', hT.mean, oT.mean, '°C', 2));
+  rows.push(row('Humidity mean', hRH.mean, oRH.mean, '%', 1));
+  rows.push(row('Noise mean (24h)', hN.mean, oN.mean, 'dBA', 2));
+  rows.push(row('Noise night (22-06h)', hNN.mean, oNN.mean, 'dBA', 2));
+  rows.push(row('Noise day (09-18h)', hND.mean, oND.mean, 'dBA', 2));
+  rows.push(row('Noise peak', hN.max, oN.max, 'dBA', 1));
+
+  document.getElementById('compare_grid').innerHTML = `
+    <div class="compare-head">Indicator</div>
+    <div class="compare-head compare-house">House · 19236</div>
+    <div class="compare-head compare-office">Office · 19600</div>
+    <div class="compare-head">Δ House − Office</div>
+    ${rows.map(r=>`
+      <div class="compare-metric">${r[0]}</div>
+      <div class="compare-val">${r[1]}</div>
+      <div class="compare-val">${r[2]}</div>
+      <div class="compare-val">${r[3]}</div>
+    `).join('')}
+  `;
+
+  // Verdict text
+  let verdict = '';
+  if(hNN.mean!=null && oNN.mean!=null){
+    const delta = hNN.mean - oNN.mean;
+    if(Math.abs(delta) > 3){
+      verdict = `<strong>Night noise differs by ${fmt(Math.abs(delta))} dBA</strong> — ${delta>0 ? 'house is louder than office at night' : 'office is louder than house at night'}. ${delta>0 ? 'Worth investigating: the office is the cleaner sleep reference.' : 'Surprising — usually houses are quieter than mixed-use offices.'}`;
+    } else {
+      verdict = 'Both spaces sit in similar ranges most of the time. The cleanest signal is in the hourly rhythm, not the means.';
+    }
+  } else {
+    verdict = 'Two sensors, same standards. The deltas tell you where each environment is doing better — and where one is dragging the other down on shared health metrics.';
+  }
+  document.getElementById('compare_verdictText').innerHTML = verdict;
+}
+
+// ============================================================
+// LOAD CYCLE
+// ============================================================
+const cache = {}; // by slug
+
+function setLive(state, msg){
+  const dot = document.getElementById('liveDot');
+  const lbl = document.getElementById('liveLabel');
+  dot.className = 'live-dot ' + (state==='ok'?'':state);
+  lbl.textContent = msg;
+}
+function showError(msg){
+  const e = document.getElementById('errorBanner');
+  e.textContent = msg;
+  e.className = 'error-banner show';
+}
+function clearError(){ document.getElementById('errorBanner').className = 'error-banner'; }
+
+function hideLoaders(prefix){
+  const view = document.getElementById('view-'+prefix);
+  if(view) view.querySelectorAll('.loading-overlay').forEach(el=>el.classList.add('hidden'));
+}
+function showLoaders(prefix){
+  const view = document.getElementById('view-'+prefix);
+  if(view) view.querySelectorAll('.loading-overlay').forEach(el=>el.classList.remove('hidden'));
+}
+
+async function loadDevice(dev){
+  showLoaders(dev.slug);
+  try{
+    const device = await fetchDevice(dev.id);
+    const ids = resolveSensorIds(device);
+    const lastIso = device.last_reading_at;
+    if(lastIso){
+      const lastDate = new Date(lastIso);
+      const localStr = new Date(lastDate.getTime()+8*3600*1000).toISOString().replace('T',' ').slice(0,16);
+      document.getElementById(`${dev.slug}_last`).textContent = localStr;
+    }
+    const to = new Date();
+    const from = new Date(to.getTime() - 7*24*3600*1000);
+    const fromIso = from.toISOString();
+    const toIso = to.toISOString();
+
+    const requests = Object.entries(ids).map(async ([key,id])=>{
+      try{ return [key, await fetchReadings(dev.id, id, fromIso, toIso, '30m')]; }
+      catch(e){ console.error(`${dev.slug} ${key}:`, e); return [key, []]; }
+    });
+    const results = await Promise.all(requests);
+    const series = Object.fromEntries(results);
+    const ts = alignSeries(series);
+    const daily = computeDaily(ts);
+    const hourly = computeHourly(ts);
+
+    cache[dev.slug] = {ts, daily, hourly, fromIso, toIso};
+
+    const totalSamples = ts.ts_local.length;
+    const pmSamples = ts.PM25.filter(v=>v!=null).length;
+    const scoreData = buildScorecard(dev.slug, ts, daily);
+    buildStdTable(dev.slug, ts, daily, dev.slug==='office');
+    updateVerdictText(dev.slug, ts, scoreData, dev.label);
+    updateVerdictMeta(dev.slug, totalSamples, pmSamples, fromIso, toIso);
+
+    // Render charts only if view is active OR pre-render — we pre-render all
+    renderPm(`${dev.slug}_pmChart`, ts, dev.color);
+    renderDailyPm(`${dev.slug}_dailyPm`, daily);
+    renderHourlyPm(`${dev.slug}_hourlyPm`, hourly, dev.color);
+    renderNoise(`${dev.slug}_noiseChart`, ts, dev.color);
+    renderHourlyNoise(`${dev.slug}_hourlyNoise`, hourly, dev.color);
+    renderDailyNoise(`${dev.slug}_dailyNoise`, daily, dev.color);
+    renderClimate(`${dev.slug}_climateChart`, ts);
+    hideLoaders(dev.slug);
+    return true;
+  } catch(err){
+    console.error(`Failed loading ${dev.slug}:`, err);
+    document.getElementById(`${dev.slug}_last`).textContent = 'unreachable';
+    hideLoaders(dev.slug);
+    return false;
+  }
+}
+
+async function loadAll(){
+  setLive('loading','SYNCING…');
+  clearError();
+  const results = await Promise.all(DEVICES.map(loadDevice));
+  const allOk = results.every(r=>r);
+
+  // Compare view
+  if(cache.house && cache.office){
+    buildCompareGrid(cache.house.ts, cache.office.ts);
+    renderComparePm('compare_pm', cache.house.ts, cache.office.ts);
+    renderCompareNoise('compare_noise', cache.house.ts, cache.office.ts);
+    renderCompareHourly('compare_hpm', cache.house.hourly, cache.office.hourly, 'PM25', 'µg/m³');
+    renderCompareHourly('compare_hn', cache.house.hourly, cache.office.hourly, 'Noise', 'dBA');
+    document.querySelectorAll('#view-compare .loading-overlay').forEach(el=>el.classList.add('hidden'));
+  }
+
+  if(allOk){
+    setLive('ok','LIVE');
+  } else {
+    setLive('error','PARTIAL');
+    showError('One or more sensors are unreachable or offline. The dashboard shows what it could fetch — check device status at smartcitizen.me.');
+  }
+  document.getElementById('lastSync').textContent = new Date().toLocaleTimeString();
+}
+
+// ============================================================
+// TAB SWITCHING
+// ============================================================
+function activateTab(tabName){
+  document.querySelectorAll('.tab').forEach(t=>{
+    t.classList.toggle('active', t.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.view').forEach(v=>{
+    v.classList.toggle('active', v.id === `view-${tabName}`);
+  });
+  // Trigger chart resize (Chart.js needs a nudge after display change)
+  setTimeout(()=>{ Object.values(charts).forEach(c=>c && c.resize && c.resize()); }, 50);
+  // Update URL hash
+  history.replaceState(null,'','#'+tabName);
+}
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>activateTab(t.dataset.tab));
+});
+// Restore from hash
+const initialTab = (location.hash || '#house').slice(1);
+if(['house','office','compare'].includes(initialTab)) activateTab(initialTab);
+
+// ============================================================
+// INIT
+// ============================================================
+let refreshTimer = null;
+function setupAutoRefresh(){
+  clearInterval(refreshTimer);
+  if(document.getElementById('autoRefresh').checked){
+    refreshTimer = setInterval(loadAll, REFRESH_MS);
+  }
+}
+document.getElementById('refreshBtn').addEventListener('click', loadAll);
+document.getElementById('autoRefresh').addEventListener('change', setupAutoRefresh);
+
+loadAll();
+setupAutoRefresh();
+</script>
+</body>
+</html>
